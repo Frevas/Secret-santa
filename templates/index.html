@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Тайный Санта</title>
+    <style>
+        body { display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; font-family: Arial; background: #f5f5f5; }
+        .container { text-align: center; background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); max-width: 500px; width: 90%; }
+        select, button, input { margin: 10px; padding: 12px; font-size: 16px; width: 100%; max-width: 300px; border: 1px solid #ddd; border-radius: 5px; box-sizing: border-box; }
+        button { background: #4CAF50; color: white; border: none; cursor: pointer; transition: background 0.3s; }
+        button:hover { background: #45a049; }
+        #result { margin-top: 20px; padding: 20px; border-radius: 5px; background: #f9f9f9; border-left: 4px solid #4CAF50; }
+        .reset-btn { background: #f44336; margin-top: 10px; }
+        .reset-btn:hover { background: #d32f2f; }
+        option:disabled { color: #999; font-style: italic; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎅 Тайный Санта</h1>
+
+        <div id="gameArea">
+            <label for="nameSelect">Выберите свое имя:</label><br>
+            <select id="nameSelect">
+                <option value="">-- Загрузка... --</option>
+            </select>
+
+            <br><br>
+            <button onclick="chooseSanta()">Узнать получателя</button>
+            <button onclick="showReset()" class="reset-btn">Сбросить игру</button>
+
+            <div id="passwordArea" style="display: none; margin-top: 15px;">
+                <input type="password" id="resetPassword" placeholder="Пароль хоста">
+                <button onclick="resetGame()" style="background: #d32f2f;">Подтвердить сброс</button>
+            </div>
+
+            <div id="result"></div>
+            <div id="status" style="margin-top: 20px; color: #666; font-size: 14px;"></div>
+        </div>
+    </div>
+
+    <script>
+        const SERVER_URL = 'http://localhost:5000';
+
+        async function loadParticipants() {
+            try {
+                const response = await fetch(`${SERVER_URL}/api/participants`);
+                const participants = await response.json();
+
+                const select = document.getElementById('nameSelect');
+                select.innerHTML = '<option value="">-- Выберите --</option>';
+
+                if (participants.length === 0) {
+                    select.innerHTML = '<option value="">Все уже выбрали!</option>';
+                    select.disabled = true;
+                } else {
+                    participants.forEach(name => {
+                        const option = document.createElement('option');
+                        option.value = name;
+                        option.textContent = name;
+                        select.appendChild(option);
+                    });
+                }
+
+                updateStatus();
+            } catch (error) {
+                document.getElementById('result').innerHTML =
+                    '<p style="color: red;">Ошибка подключения к серверу</p>';
+            }
+        }
+
+        async function chooseSanta() {
+            const name = document.getElementById('nameSelect').value;
+            if (!name) {
+                document.getElementById('result').innerHTML =
+                    '<p style="color: red;">Выберите имя!</p>';
+                return;
+            }
+
+            try {
+                const response = await fetch(`${SERVER_URL}/api/choose`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({name: name})
+                });
+
+                const result = await response.json();
+
+                if (result.error) {
+                    document.getElementById('result').innerHTML =
+                        `<p style="color: red;">${result.error}</p>`;
+                } else if (result.already_chosen) {
+                    document.getElementById('result').innerHTML = `
+                        <h3>🎄 Вы уже участвовали!</h3>
+                        <p style="color: #666; font-size: 0.9em;">
+                            Вы больше не можете выбирать в этой игре.
+                        </p>
+                    `;
+                } else {
+                    document.getElementById('result').innerHTML = `
+                        <h2>🎁 Поздравляем!</h2>
+                        <p><strong>Вы:</strong> ${name}</p>
+                        <p><strong>🎄 Ваш получатель подарка:</strong>
+                           <span style="color: #d32f2f; font-size: 1.3em;">${result.recipient}</span>
+                        </p>
+                        <p style="color: black; font-size: 1.2em;">
+                            <strong>Важно!</strong> После закрытия страницы данные нельзя будет посмотреть повторно.
+                            <strong>Сделай скриншот или запишите получателя!</strong>
+                        </p>
+                    `;
+
+                    // Обновляем список участников (убираем выбравшего)
+                    loadParticipants();
+                }
+
+                updateStatus();
+            } catch (error) {
+                document.getElementById('result').innerHTML =
+                    '<p style="color: red;">Ошибка сервера</p>';
+            }
+        }
+
+        function showReset() {
+            document.getElementById('passwordArea').style.display = 'block';
+            document.getElementById('resetPassword').focus();
+        }
+
+        async function resetGame() {
+            const password = document.getElementById('resetPassword').value;
+            if (!password) {
+                alert('Введите пароль!');
+                return;
+            }
+
+            try {
+                const response = await fetch(`${SERVER_URL}/api/reset`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({password: password})
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    document.getElementById('result').innerHTML =
+                        '<p style="color: green;">✅ Игра сброшена!</p>';
+                    document.getElementById('passwordArea').style.display = 'none';
+                    document.getElementById('resetPassword').value = '';
+                    loadParticipants();
+                } else {
+                    alert('Неверный пароль!');
+                }
+            } catch (error) {
+                alert('Ошибка сброса');
+            }
+        }
+
+        async function updateStatus() {
+            try {
+                const response = await fetch(`${SERVER_URL}/api/status`);
+                const status = await response.json();
+                document.getElementById('status').innerHTML = `
+                    Всего участников: ${status.total}<br>
+                    Уже выбрали: ${status.chosen}<br>
+                    Осталось выбрать: ${status.remaining}
+                `;
+            } catch (error) {
+                // Игнорируем ошибки статуса
+            }
+        }
+
+        window.onload = function() {
+            loadParticipants();
+            setInterval(updateStatus, 3000);
+        };
+    </script>
+</body>
+</html>
